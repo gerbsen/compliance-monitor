@@ -1,0 +1,123 @@
+# -- Override the chart name used in resource names and labels
+nameOverride: ""
+# -- Override the full resource name (defaults to "<release>-compliance-monitor")
+fullnameOverride: ""
+# -- Secrets used to pull images from private registries
+imagePullSecrets: []
+
+# -- Web application (FastAPI compliance monitor)
+web:
+  image:
+    # -- Image repository; defaults to the chart name. There is no published
+    # image yet, so build and push your own (see compliance-monitor/Dockerfile).
+    repository: ""
+    # -- Image tag; defaults to .Chart.AppVersion. Avoid "latest" for
+    # reproducible deployments.
+    tag: ""
+    # -- Image pull policy
+    pullPolicy: IfNotPresent
+  # -- Number of web replicas
+  replicas: 1
+  # -- Resource requests and limits for the web container
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  # -- Value of SCM_BASE_URL passed to the app. Empty omits the env var and
+  # the app falls back to '/' (relative links).
+  baseUrl: ""
+  # -- Username for the /healthz endpoint (SCM_HC_USER). Empty omits it.
+  hcUser: ""
+  # -- Password for the /healthz endpoint (SCM_HC_PASSWORD). Empty omits it.
+  # Do not commit; supply via --set or an external values file.
+  hcPassword: ""
+  # -- Extra environment variables appended to the web container, e.g.
+  # `[{name: SCM_DB_USER, value: scm}]`
+  extraEnv: []
+  # -- Annotations added to the web pod template
+  podAnnotations: {}
+  # -- Node selector for web pods
+  nodeSelector: {}
+  # -- Tolerations for web pods
+  tolerations: []
+  # -- Affinity rules for web pods
+  affinity: {}
+  serviceAccount:
+    # -- Create a dedicated ServiceAccount for the web pod
+    create: true
+    # -- Name of an existing ServiceAccount to use (overrides create)
+    name: ""
+    # -- Mount the projected service-account token. The app does not talk to
+    # the Kubernetes API, so this is disabled by default.
+    automountServiceAccountToken: false
+
+# -- PostgreSQL database
+postgres:
+  image:
+    # -- Image repository
+    repository: postgres
+    # -- Image tag; pin to a minor version for reproducibility (e.g. "16.4")
+    tag: "16"
+    # -- Image pull policy
+    pullPolicy: IfNotPresent
+  # -- Port PostgreSQL listens on (PGPORT) and the port the service exposes
+  port: 5432
+  # -- Database name created on first init and used by the web app (SCM_DB_NAME)
+  database: compliance_monitor
+  # -- Password for the postgres superuser. Only used when existingSecret is
+  # empty; a Secret is then created from it. For production set
+  # existingSecret to a secret containing key "db-password", or use an
+  # external-secrets / sealed-secrets controller. The default is a known dev
+  # password and MUST be changed outside development.
+  password: mysecretpassword
+  # -- Name of an existing secret containing the key "db-password". When set,
+  # no Secret is created by this chart.
+  existingSecret: ""
+  # -- Resource requests and limits for the postgres container
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  persistence:
+    # -- Create and use a PersistentVolumeClaim for /var/lib/postgresql/data
+    enabled: true
+    # -- Requested storage size
+    size: 5Gi
+    # -- StorageClass name; empty uses the cluster default. "-" disables it.
+    storageClass: ""
+    # -- Access modes for the PVC
+    accessModes:
+      - ReadWriteOnce
+    # -- Use an existing PVC instead of creating one
+    existingClaim: ""
+  serviceAccount:
+    # -- Create a dedicated ServiceAccount for the postgres pod
+    create: true
+    # -- Name of an existing ServiceAccount to use (overrides create)
+    name: ""
+    # -- Mount the projected service-account token (disabled; postgres does
+    # not need API access)
+    automountServiceAccountToken: false
+
+# -- Ingress exposing the web service. Routing and TLS are handled by the
+# cluster's ingress controller (optionally with cert-manager); no reverse
+# proxy is part of this chart.
+ingress:
+  # -- Create an Ingress resource
+  enabled: true
+  # -- IngressClass name; empty uses the cluster default
+  className: ""
+  # -- Annotations, e.g. cert-manager.io/cluster-issuer: letsencrypt-prod
+  annotations: {}
+  hosts:
+    - host: compliance.sovereignit.cloud
+      paths:
+        - path: /
+          pathType: Prefix
+  # -- TLS configuration, e.g.
+  # `[{secretName: compliance-monitor-tls, hosts: [compliance.sovereignit.cloud]}]`
+  tls: []

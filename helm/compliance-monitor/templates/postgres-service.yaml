@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "compliance-monitor.postgresName" . }}
+  labels:
+    {{- include "compliance-monitor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgres
+      port: {{ .Values.postgres.port }}
+      targetPort: postgres
+  selector:
+    {{- include "compliance-monitor.postgresSelectorLabels" . | nindent 4 }}

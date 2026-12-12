@@ -1,0 +1,21 @@
+compliance-monitor has been deployed.
+
+The web service is reachable inside the cluster at:
+  http://{{ include "compliance-monitor.webName" . }}:8080
+
+{{- if .Values.ingress.enabled }}
+It is exposed via Ingress "{{ include "compliance-monitor.webName" . }}" on:
+{{- range .Values.ingress.hosts }}
+  {{ .host }}
+{{- end }}
+{{- else }}
+No Ingress is enabled; use `kubectl port-forward svc/{{ include "compliance-monitor.webName" . }} 8080` to reach it.
+{{- end }}
+
+REMINDERS:
+- The web image has no published registry yet; set web.image.repository and
+  web.image.tag to an image you control before installing on a cluster.
+- The database password defaults to a known dev password. For production set
+  postgres.existingSecret to a secret containing the key "db-password".
+- bootstrap.yaml is rendered from the chart's files/bootstrap.yaml, which is
+  the single source of truth (the app and compose reference this path).

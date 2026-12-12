@@ -12,5 +12,6 @@ COPY requirements.txt requirements.txt
 #  apk --purge del .build-deps
 RUN python3 -m pip install -r requirements.txt --no-cache-dir
 COPY *.py .
+COPY templates/ templates/
 EXPOSE 8080
 CMD ["python3", "./monitor.py"]

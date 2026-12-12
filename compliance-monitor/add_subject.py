@@ -65,7 +65,7 @@ The following SECRET files have been created:
 
 They are required for submitting test reports. You MUST keep them secure and safe.
 
-Insert the following snippet into compliance-monitor/bootstrap.yaml:
+Insert the following snippet into helm/compliance-monitor/files/bootstrap.yaml:
 
   - subject: {subject}
     api_keys:

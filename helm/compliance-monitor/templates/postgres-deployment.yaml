@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "compliance-monitor.postgresName" . }}
+  labels:
+    {{- include "compliance-monitor.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "compliance-monitor.postgresSelectorLabels" . | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "compliance-monitor.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      serviceAccountName: {{ .Values.postgres.serviceAccount.name | default (include "compliance-monitor.postgresName" .) }}
+      automountServiceAccountToken: {{ .Values.postgres.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # the postgres entrypoint runs as root to chown the data dir and then
+      # drops to the postgres user, so runAsNonRoot is intentionally not set
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ include "compliance-monitor.postgresImage" . | quote }}
+          imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+          env:
+            - name: PGPORT
+              value: {{ .Values.postgres.port | quote }}
+            # create the database the web app expects on first init
+            - name: POSTGRES_DB
+              value: {{ .Values.postgres.database | quote }}
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/db-password
+          ports:
+            - name: postgres
+              containerPort: {{ .Values.postgres.port }}
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready --username postgres --port {{ .Values.postgres.port }}
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready --username postgres --port {{ .Values.postgres.port }}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            # NOTE: capabilities are intentionally NOT dropped. The official
+            # postgres image's entrypoint runs as root and needs CHOWN/CHMOD/
+            # FOWNER to initialise the data directory on first start; dropping
+            # them (e.g. drop: [ALL]) makes init fail with "Operation not
+            # permitted". Hardening postgres further requires running as a
+            # non-root user against a pre-chowned PVC, which is out of scope.
+          {{- with .Values.postgres.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            # see web-deployment.yaml: mount as a single file to not block the
+            # serviceaccount mountpoint under /run/secrets
+            - name: db-password
+              mountPath: /run/secrets/db-password
+              subPath: db-password
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            # writable dirs required by the postgres image with a read-only
+            # root filesystem
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: db-password
+          secret:
+            secretName: {{ include "compliance-monitor.dbSecretName" . }}
+            # see web-deployment.yaml: readable within the pod
+            defaultMode: 0444
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "compliance-monitor.postgresPvcName" . }}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

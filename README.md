@@ -63,8 +63,13 @@ docker run --network=host --rm -v $(pwd)/data:/var/lib/postgresql/data -it --nam
 Run the service as follows:
 
 ```shell
-SCM_DB_PASSWORD=mysecretpassword ./monitor.py --port 8080 --bootstrap bootstrap.yaml
+SCM_DB_PASSWORD=mysecretpassword ./monitor.py
 ```
+
+(The service listens on port 8080 and reads its bootstrap file from
+`SCM_BOOTSTRAP`, which defaults to `../helm/compliance-monitor/files/bootstrap.yaml`
+relative to this directory — the single source of truth. Set `SCM_BOOTSTRAP`
+to point elsewhere.)
 
 (Alternatively, you may set `SCM_DB_PASSWORD_FILE` to point to a file containing the password.)
 

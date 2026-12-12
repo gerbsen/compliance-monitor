@@ -34,7 +34,7 @@ services:
       - SCM_HC_PASSWORD
       - SCM_BASE_URL
     volumes:
-      - ./bootstrap.yaml:/code/bootstrap.yaml
+      - ../helm/compliance-monitor/files/bootstrap.yaml:/code/bootstrap.yaml
       - ./templates:/code/templates
     labels:
       - traefik.http.routers.web.entryPoints=web

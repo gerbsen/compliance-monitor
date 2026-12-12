@@ -1,0 +1,185 @@
+suite: compliance-monitor chart
+templates:
+  - web-deployment.yaml
+  - postgres-deployment.yaml
+  - web-service.yaml
+  - postgres-service.yaml
+  - web-bootstrap-configmap.yaml
+  - db-password-secret.yaml
+  - postgres-pvc.yaml
+  - ingress.yaml
+  - web-serviceaccount.yaml
+  - postgres-serviceaccount.yaml
+tests:
+  # --- default render -----------------------------------------------------
+  - it: renders all default resources
+    template: web-deployment.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: kind
+          value: Deployment
+
+  - it: uses standard labels and stable selectors on web
+    template: web-deployment.yaml
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: compliance-monitor
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: compliance-monitor
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: web
+
+  # --- web environment ----------------------------------------------------
+  - it: sets the expected web environment by default
+    template: web-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SCM_DB_HOST
+            value: RELEASE-NAME-compliance-monitor-postgres
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SCM_DB_NAME
+            value: compliance_monitor
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SCM_DB_PASSWORD_FILE
+            value: /run/secrets/db-password
+
+  - it: hardens the web container
+    template: web-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: omits optional env vars when unset
+    template: web-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SCM_BASE_URL
+
+  - it: includes SCM_BASE_URL when set
+    template: web-deployment.yaml
+    set:
+      web.baseUrl: https://example.org
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SCM_BASE_URL
+            value: https://example.org
+
+  # --- ingress ------------------------------------------------------------
+  - it: renders the ingress by default
+    template: ingress.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].host
+          value: compliance.sovereignit.cloud
+
+  - it: disables the ingress when asked
+    template: ingress.yaml
+    set:
+      ingress.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # --- secret -------------------------------------------------------------
+  - it: creates a secret by default
+    template: db-password-secret.yaml
+    asserts:
+      - equal:
+          path: kind
+          value: Secret
+      - equal:
+          path: data["db-password"]
+          value: bXlzZWNyZXRwYXNzd29yZA==
+
+  - it: does not create a secret when existingSecret is set
+    template: db-password-secret.yaml
+    set:
+      postgres.existingSecret: my-secret
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: points the web volume at the existing secret
+    template: web-deployment.yaml
+    set:
+      postgres.existingSecret: my-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name=="db-password")].secret.secretName
+          value: my-secret
+
+  # --- persistence --------------------------------------------------------
+  - it: creates the PVC by default with the configured size
+    template: postgres-pvc.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.resources.requests.storage
+          value: 5Gi
+
+  - it: does not create a PVC when persistence is disabled
+    template: postgres-pvc.yaml
+    set:
+      postgres.persistence.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # --- service accounts ---------------------------------------------------
+  - it: creates dedicated service accounts with token automount off
+    template: web-serviceaccount.yaml
+    asserts:
+      - equal:
+          path: kind
+          value: ServiceAccount
+      - equal:
+          path: automountServiceAccountToken
+          value: false
+
+  - it: wires the web deployment to its service account
+    template: web-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: RELEASE-NAME-compliance-monitor-web
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  # --- custom labels ------------------------------------------------------
+  - it: applies nameOverride to labels and names
+    template: web-deployment.yaml
+    set:
+      nameOverride: my-monitor
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: my-monitor

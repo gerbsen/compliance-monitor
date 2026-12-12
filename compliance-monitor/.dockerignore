@@ -1,0 +1,12 @@
+# keep secrets and host state out of the build context;
+# none of this is COPYed into the image (bootstrap.yaml lives in the Helm
+# chart and is provided as a ConfigMap at runtime)
+.env
+dev.env
+prod.env
+db_password.txt
+acme/
+docker-compose.yml
+.gitignore
+__pycache__/
+*.pyc
