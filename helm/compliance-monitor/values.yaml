@@ -64,6 +64,10 @@ postgres:
     pullPolicy: IfNotPresent
   # -- Port PostgreSQL listens on (PGPORT) and the port the service exposes
   port: 5432
+  # -- Data directory inside the volume. Must be a subdirectory of the mount
+  # path, because a fresh ext4 PVC contains lost+found and initdb refuses a
+  # non-empty directory.
+  pgdata: /var/lib/postgresql/data/pgdata
   # -- Database name created on first init and used by the web app (SCM_DB_NAME)
   database: compliance_monitor
   # -- Password for the postgres superuser. Only used when existingSecret is

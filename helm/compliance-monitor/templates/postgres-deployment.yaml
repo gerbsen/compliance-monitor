@@ -43,6 +43,11 @@ spec:
           env:
             - name: PGPORT
               value: {{ .Values.postgres.port | quote }}
+            # a fresh ext4 PVC contains lost+found, and initdb refuses a
+            # non-empty mount point; a subdirectory is created and chowned by
+            # the root entrypoint
+            - name: PGDATA
+              value: {{ .Values.postgres.pgdata | quote }}
             # create the database the web app expects on first init
             - name: POSTGRES_DB
               value: {{ .Values.postgres.database | quote }}

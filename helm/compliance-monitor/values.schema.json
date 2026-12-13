@@ -73,6 +73,7 @@
           }
         },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "pgdata": { "type": "string" },
         "database": { "type": "string" },
         "password": { "type": "string" },
         "existingSecret": { "type": "string" },
