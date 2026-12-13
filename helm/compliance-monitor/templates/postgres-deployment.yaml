@@ -5,6 +5,13 @@ metadata:
   labels:
     {{- include "compliance-monitor.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
+  annotations:
+    # Accepted exception: the official postgres image's entrypoint runs as root
+    # to initialise the data dir (CHOWN/CHMOD/FOWNER) before dropping to the
+    # postgres user, so runAsNonRoot cannot be set without breaking startup.
+    # See README "Design notes". Scoped to this object only; every other check
+    # still applies.
+    ignore-check.kube-linter.io/run-as-non-root: "postgres root entrypoint requires it for data-dir init"
 spec:
   replicas: 1
   selector:
