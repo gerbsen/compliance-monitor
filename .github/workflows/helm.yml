@@ -242,17 +242,25 @@ jobs:
           set -euo pipefail
           APP_VERSION=$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2; exit}' "$CHART/Chart.yaml")
           echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          IMAGE="${OCI_REGISTRY}/${OCI_PROJECT}/compliance-monitor"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             # Tagged release: publish the app version (strip a leading v if the
             # tag carries one, e.g. v1.0 -> 1.0).
-            TAG="${APP_VERSION#v}"
-            TAGS="$TAG"
+            SUFFIXES=("${APP_VERSION#v}")
           else
-            # Push to main: moving "latest" plus an immutable per-commit tag.
-            TAGS="latest,${APP_VERSION}-main.${GITHUB_SHA::7}"
+            # Moving "latest" plus an immutable per-commit tag so any deployed
+            # artifact can be traced back to its source.
+            SUFFIXES=("latest" "${APP_VERSION}-main.${GITHUB_SHA::7}")
           fi
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-          echo "Building compliance-monitor as: $TAGS"
+          # Fully qualified, one per line: build-push-action splits on newlines
+          # and every tag needs its own registry prefix, or bare suffixes are
+          # interpreted as Docker Hub repositories.
+          echo "tags<<EOF_TAGS" >> "$GITHUB_OUTPUT"
+          for s in "${SUFFIXES[@]}"; do
+            echo "${IMAGE}:${s}" >> "$GITHUB_OUTPUT"
+          done
+          echo "EOF_TAGS" >> "$GITHUB_OUTPUT"
+          echo "Building compliance-monitor as: ${SUFFIXES[*]}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -269,6 +277,6 @@ jobs:
         with:
           context: compliance-monitor
           push: true
-          tags: ${{ env.OCI_REGISTRY }}/${{ env.OCI_PROJECT }}/compliance-monitor:${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
