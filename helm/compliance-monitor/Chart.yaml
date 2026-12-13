@@ -2,10 +2,9 @@ apiVersion: v2
 name: compliance-monitor
 description: Helm chart for the SCS compliance monitor (FastAPI + PostgreSQL)
 type: application
-# chart version (SemVer), bump on every change to the chart
+# chart version (SemVer), bump on every change to the chart. Single source of
+# truth: the chart package version AND the web image tag both derive from it.
 version: 0.0.1
-# application version; used as the default image tag for web
-appVersion: "0.0.1"
 kubeVersion: ">=1.31.0-0"
 keywords:
   - sovereign-cloud-stack

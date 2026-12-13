@@ -11,7 +11,7 @@ web:
     # -- Image repository; defaults to the chart name. There is no published
     # image yet, so build and push your own (see compliance-monitor/Dockerfile).
     repository: ""
-    # -- Image tag; defaults to .Chart.AppVersion. Avoid "latest" for
+    # -- Image tag; defaults to .Chart.Version. Avoid "latest" for
     # reproducible deployments.
     tag: ""
     # -- Image pull policy

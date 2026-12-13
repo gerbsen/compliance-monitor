@@ -1,6 +1,6 @@
 # compliance-monitor
 
-![Version: 0.0.1](https://img.shields.io/badge/Version-0.0.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.0.1](https://img.shields.io/badge/AppVersion-0.0.1-informational?style=flat-square)
+![Version: 0.0.1](https://img.shields.io/badge/Version-0.0.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 
 Helm chart for the SCS compliance monitor (FastAPI + PostgreSQL), converted
 from `compliance-monitor/docker-compose.yml` with kompose and then refactored
@@ -110,7 +110,7 @@ ingress:
 | web.hcUser | string | `""` | Username for the /healthz endpoint (SCM_HC_USER). Empty omits it. |
 | web.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | web.image.repository | string | `""` | Image repository; defaults to the chart name. There is no published image yet, so build and push your own (see compliance-monitor/Dockerfile). |
-| web.image.tag | string | `""` | Image tag; defaults to .Chart.AppVersion. Avoid "latest" for reproducible deployments. |
+| web.image.tag | string | `""` | Image tag; defaults to .Chart.Version. Avoid "latest" for reproducible deployments. |
 | web.nodeSelector | object | `{}` | Node selector for web pods |
 | web.podAnnotations | object | `{}` | Annotations added to the web pod template |
 | web.replicas | int | `1` | Number of web replicas |

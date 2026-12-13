@@ -252,17 +252,17 @@ jobs:
         id: meta
         run: |
           set -euo pipefail
-          APP_VERSION=$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2; exit}' "$CHART/Chart.yaml")
-          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          # Single source of truth: the chart's SemVer version (Chart.yaml).
+          CHART_VERSION=$(awk '/^version:/{gsub(/"/,"",$2); print $2; exit}' "$CHART/Chart.yaml")
           IMAGE="${OCI_REGISTRY}/${OCI_PROJECT}/compliance-monitor"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            # Tagged release: publish the app version (strip a leading v if the
-            # tag carries one, e.g. v1.0 -> 1.0).
-            SUFFIXES=("${APP_VERSION#v}")
+            # Tagged release: publish the chart version (strip a leading v in
+            # case the tag carries one, e.g. v0.0.1 -> 0.0.1).
+            SUFFIXES=("${CHART_VERSION#v}")
           else
             # Moving "latest" plus an immutable per-commit tag so any deployed
             # artifact can be traced back to its source.
-            SUFFIXES=("latest" "${APP_VERSION}-main.${GITHUB_SHA::7}")
+            SUFFIXES=("latest" "${CHART_VERSION}-main.${GITHUB_SHA::7}")
           fi
           # Fully qualified, one per line: build-push-action splits on newlines
           # and every tag needs its own registry prefix, or bare suffixes are

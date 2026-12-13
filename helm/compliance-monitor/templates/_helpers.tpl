@@ -37,9 +37,7 @@ Common labels.
 {{- define "compliance-monitor.labels" -}}
 helm.sh/chart: {{ include "compliance-monitor.chart" . }}
 {{ include "compliance-monitor.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
+app.kubernetes.io/version: {{ .Chart.Version | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
@@ -97,10 +95,11 @@ Name of the PVC for postgres data.
 {{- end }}
 
 {{/*
-web image reference, defaulting tag to Chart.AppVersion.
+web image reference, defaulting tag to Chart.Version (the single source of
+truth shared with the chart package version).
 */}}
 {{- define "compliance-monitor.webImage" -}}
-{{- printf "%s:%s" (.Values.web.image.repository | default .Chart.Name) (.Values.web.image.tag | default .Chart.AppVersion) }}
+{{- printf "%s:%s" (.Values.web.image.repository | default .Chart.Name) (.Values.web.image.tag | default .Chart.Version) }}
 {{- end }}
 
 {{/*
