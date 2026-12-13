@@ -1,8 +1,9 @@
-name: Helm chart CI
+name: Helm chart
 
-# Lint, schema-validate and unit-test the compliance-monitor Helm chart.
-# Mirrors the targets in helm/compliance-monitor/Makefile so that what passes
-# locally (make lint / make test) also passes here.
+# Lint, schema-validate, unit-test and publish the compliance-monitor Helm
+# chart. Mirrors the targets in helm/compliance-monitor/Makefile so that what
+# passes locally (make lint / make test) also passes here. The web image is
+# built and published separately — see web-image.yml.
 
 on:
   push:
@@ -12,11 +13,11 @@ on:
     tags: ["v*"]
     paths:
       - "helm/compliance-monitor/**"
-      - ".github/workflows/helm.yml"
+      - ".github/workflows/helm-chart.yml"
   pull_request:
     paths:
       - "helm/compliance-monitor/**"
-      - ".github/workflows/helm.yml"
+      - ".github/workflows/helm-chart.yml"
   workflow_dispatch:
 
 # Cancel superseded runs on the same ref to save CI minutes.
@@ -38,9 +39,9 @@ env:
   PLUTO_VERSION: "5.24.7"
   KUBELINTER_VERSION: "0.8.3"
   HELM_UNITTEST_VERSION: "1.3.0"
-  # OCI registry (Harbor) the chart and web image are published to. The
-  # top-level "compliance-monitor" project must exist in Harbor; push rights
-  # come from a robot account stored in secrets.
+  # OCI registry (Harbor) the chart is published to. The top-level
+  # "compliance-monitor" project must exist in Harbor; push rights come from
+  # a robot account stored in secrets.
   OCI_REGISTRY: registry.scs.community
   OCI_PROJECT: compliance-monitor
   OCI_CHART_NAME: compliance-monitor
@@ -235,60 +236,3 @@ jobs:
             echo "helm install $OCI_CHART_NAME oci://$OCI_REGISTRY/$OCI_PROJECT/$OCI_CHART_NAME --version ${{ steps.meta.outputs.chart_version }}"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # Why: build the app image from compliance-monitor/Dockerfile and push it to
-  # Harbor, so deployments can point web.image.repository at it instead of
-  # building locally.
-  build-image:
-    name: Build & push web image
-    runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request'
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Resolve image tags
-        id: meta
-        run: |
-          set -euo pipefail
-          # Single source of truth: the chart's SemVer version (Chart.yaml).
-          CHART_VERSION=$(awk '/^version:/{gsub(/"/,"",$2); print $2; exit}' "$CHART/Chart.yaml")
-          IMAGE="${OCI_REGISTRY}/${OCI_PROJECT}/compliance-monitor"
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            # Tagged release: publish the chart version (strip a leading v in
-            # case the tag carries one, e.g. v0.0.1 -> 0.0.1).
-            SUFFIXES=("${CHART_VERSION#v}")
-          else
-            # Moving "latest" plus an immutable per-commit tag so any deployed
-            # artifact can be traced back to its source.
-            SUFFIXES=("latest" "${CHART_VERSION}-main.${GITHUB_SHA::7}")
-          fi
-          # Fully qualified, one per line: build-push-action splits on newlines
-          # and every tag needs its own registry prefix, or bare suffixes are
-          # interpreted as Docker Hub repositories.
-          echo "tags<<EOF_TAGS" >> "$GITHUB_OUTPUT"
-          for s in "${SUFFIXES[@]}"; do
-            echo "${IMAGE}:${s}" >> "$GITHUB_OUTPUT"
-          done
-          echo "EOF_TAGS" >> "$GITHUB_OUTPUT"
-          echo "Building compliance-monitor as: ${SUFFIXES[*]}"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to the OCI registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.OCI_REGISTRY }}
-          username: ${{ secrets.HARBOR_USERNAME }}
-          password: ${{ secrets.HARBOR_PASSWORD }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: compliance-monitor
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
