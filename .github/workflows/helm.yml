@@ -1,0 +1,254 @@
+name: Helm chart CI
+
+# Lint, schema-validate and unit-test the compliance-monitor Helm chart.
+# Mirrors the targets in helm/compliance-monitor/Makefile so that what passes
+# locally (make lint / make test) also passes here.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "helm/compliance-monitor/**"
+      - ".github/workflows/helm.yml"
+  pull_request:
+    paths:
+      - "helm/compliance-monitor/**"
+      - ".github/workflows/helm.yml"
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CHART: helm/compliance-monitor
+  RELEASE: cm-test
+  # Kubernetes API version rendered manifests are validated against. Keep in
+  # sync with kubeVersion in Chart.yaml.
+  K8S_VERSION: "1.31.0"
+  # Pinned tool versions (reproducibility; bump deliberately).
+  KUBECONFORM_VERSION: "0.8.0"
+  PLUTO_VERSION: "5.24.7"
+  KUBELINTER_VERSION: "0.8.3"
+  HELM_UNITTEST_VERSION: "1.3.0"
+  # OCI registry (Harbor) the chart and web image are published to. The
+  # top-level "compliance-monitor" project must exist in Harbor; push rights
+  # come from a robot account stored in secrets.
+  OCI_REGISTRY: registry.scs.community
+  OCI_PROJECT: compliance-monitor
+  OCI_CHART_NAME: compliance-monitor
+
+jobs:
+  lint:
+    name: Lint & validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL -o /tmp/kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+
+      - name: Install pluto
+        run: |
+          curl -sSL -o /tmp/pluto.tar.gz \
+            "https://github.com/FairwindsOps/pluto/releases/download/v${PLUTO_VERSION}/pluto_${PLUTO_VERSION}_linux_amd64.tar.gz"
+          tar -xzf /tmp/pluto.tar.gz pluto
+          sudo install -m 0755 pluto /usr/local/bin/pluto
+
+      - name: Install kube-linter
+        run: |
+          curl -sSL -o /tmp/kube-linter.tar.gz \
+            "https://github.com/stackrox/kube-linter/releases/download/v${KUBELINTER_VERSION}/kube-linter-linux.tar.gz"
+          tar -xzf /tmp/kube-linter.tar.gz kube-linter
+          sudo install -m 0755 kube-linter /usr/local/bin/kube-linter
+
+      - name: Install yamllint
+        run: pip install yamllint==1.38.0
+
+      - name: helm lint --strict
+        run: helm lint --strict "$CHART"
+
+      - name: Render manifests
+        run: |
+          mkdir -p /tmp/render
+          helm template "$RELEASE" "$CHART" > /tmp/render/rendered.yaml
+          echo "Rendered $(grep -c '^kind:' /tmp/render/rendered.yaml) resources"
+
+      - name: kubeconform (schema validation)
+        run: |
+          kubeconform -strict -summary \
+            -kubernetes-version "$K8S_VERSION" \
+            /tmp/render/rendered.yaml
+
+      - name: pluto (deprecated API detection)
+        # --fail-on-deprecated turns any deprecated apiVersion into a failure.
+        run: |
+          pluto detect-files --fail-on-deprecated "$CHART"
+
+      - name: kube-linter (best practices)
+        # The only accepted exception (postgres runAsNonRoot) is encoded as a
+        # scoped ignore-check annotation on the postgres Deployment, so this
+        # runs with no global disables.
+        run: |
+          kube-linter lint /tmp/render/rendered.yaml
+
+      - name: yamllint
+        run: |
+          cd "$CHART"
+          yamllint -c .yamllint.yaml values.yaml Chart.yaml .yamllint.yaml
+
+  unittest:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+
+      - name: Install helm-unittest plugin
+        run: |
+          helm plugin install \
+            "https://github.com/helm-unittest/helm-unittest/releases/download/v${HELM_UNITTEST_VERSION}/helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION}.tgz" \
+            --verify=false
+
+      - name: Run unit tests
+        run: helm unittest "$CHART"
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+
+      - name: Lint the packaged chart
+        run: |
+          helm package "$CHART" --destination /tmp/pkg
+          helm lint --strict "/tmp/pkg/$(ls /tmp/pkg)"
+
+      - name: Upload packaged chart
+        uses: actions/upload-artifact@v4
+        with:
+          name: compliance-monitor-chart
+          path: /tmp/pkg/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to registry.scs.community
+    # Only publish after the chart has actually passed lint and unit tests.
+    needs: [lint, unittest]
+    # Never run on pull requests (secrets are unavailable there anyway).
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+
+      - name: Resolve chart version
+        id: meta
+        run: |
+          set -euo pipefail
+          CHART_VERSION=$(awk '/^version:/{print $2; exit}' "$CHART/Chart.yaml")
+          echo "chart_version=$CHART_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing $OCI_CHART_NAME $CHART_VERSION"
+
+      - name: Package chart
+        run: |
+          mkdir -p /tmp/pkg
+          helm package "$CHART" --destination /tmp/pkg
+          ls -l /tmp/pkg
+
+      - name: Log in to the OCI registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.OCI_REGISTRY }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Push chart to the OCI registry
+        # helm push publishes the chart under the version from Chart.yaml;
+        # OCI charts carry no separate moving tags (unlike the web image).
+        run: |
+          set -euo pipefail
+          helm push "/tmp/pkg/${OCI_CHART_NAME}-${{ steps.meta.outputs.chart_version }}.tgz" \
+            "oci://${OCI_REGISTRY}/${OCI_PROJECT}"
+
+      - name: Summarise
+        run: |
+          {
+            echo "### Published to $OCI_REGISTRY/$OCI_PROJECT"
+            echo ""
+            echo "- Chart: \`$OCI_CHART_NAME\` version \`${{ steps.meta.outputs.chart_version }}\`"
+            echo ""
+            echo "Install with:"
+            echo "\`\`\`shell"
+            echo "helm install $OCI_CHART_NAME oci://$OCI_REGISTRY/$OCI_PROJECT/$OCI_CHART_NAME --version ${{ steps.meta.outputs.chart_version }}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-image:
+    name: Build & push web image
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve image tags
+        id: meta
+        run: |
+          set -euo pipefail
+          APP_VERSION=$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2; exit}' "$CHART/Chart.yaml")
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            # Tagged release: publish the app version (strip a leading v if the
+            # tag carries one, e.g. v1.0 -> 1.0).
+            TAG="${APP_VERSION#v}"
+            TAGS="$TAG"
+          else
+            # Push to main: moving "latest" plus an immutable per-commit tag.
+            TAGS="latest,${APP_VERSION}-main.${GITHUB_SHA::7}"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "Building compliance-monitor as: $TAGS"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the OCI registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.OCI_REGISTRY }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: compliance-monitor
+          push: true
+          tags: ${{ env.OCI_REGISTRY }}/${{ env.OCI_PROJECT }}/compliance-monitor:${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
