@@ -46,6 +46,9 @@ env:
   OCI_CHART_NAME: compliance-monitor
 
 jobs:
+  # Why: gate everything else — catches schema errors, deprecated/removed
+  # Kubernetes APIs and best-practice violations in the rendered manifests
+  # before any chart or image is published.
   lint:
     name: Lint & validate
     runs-on: ubuntu-latest
@@ -116,6 +119,8 @@ jobs:
           cd "$CHART"
           yamllint -c .yamllint.yaml values.yaml Chart.yaml .yamllint.yaml
 
+  # Why: verify templates render correctly for the values combinations
+  # covered by the test suites — catches regressions lint cannot see.
   unittest:
     name: Unit tests
     runs-on: ubuntu-latest
@@ -149,6 +154,8 @@ jobs:
       - name: Run unit tests
         run: helm unittest "$CHART"
 
+  # Why: prove the chart packages cleanly (helm package + strict lint of the
+  # resulting tgz) and attach it as a downloadable build artifact.
   package:
     name: Package
     runs-on: ubuntu-latest
@@ -171,6 +178,8 @@ jobs:
           path: /tmp/pkg/*.tgz
           if-no-files-found: error
 
+  # Why: make the chart installable via `helm install oci://...` by pushing
+  # the packaged tgz to the Harbor OCI registry.
   publish:
     name: Publish to registry.scs.community
     # Only publish after the chart has actually passed lint and unit tests.
@@ -227,6 +236,9 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Why: build the app image from compliance-monitor/Dockerfile and push it to
+  # Harbor, so deployments can point web.image.repository at it instead of
+  # building locally.
   build-image:
     name: Build & push web image
     runs-on: ubuntu-latest
