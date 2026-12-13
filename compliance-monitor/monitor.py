@@ -65,14 +65,12 @@ class Settings:
         else:
             self.db_password = os.getenv("SCM_DB_PASSWORD", "mysecretpassword")
         self.base_url = os.getenv("SCM_BASE_URL", '/')
-        # the bootstrap file lives in the Helm chart (single source of truth);
-        # SCM_BOOTSTRAP overrides the location, defaulting to the chart path
-        # relative to this module's repo layout
-        _default_bootstrap = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "..", "helm", "compliance-monitor", "files", "bootstrap.yaml",
+        # bootstrap.yaml is mounted at /code/bootstrap.yaml by both the Helm
+        # chart (ConfigMap) and docker-compose (bind mount); SCM_BOOTSTRAP can
+        # override this for other layouts (e.g. local development).
+        self.bootstrap_path = os.path.abspath(
+            os.getenv("SCM_BOOTSTRAP", "/code/bootstrap.yaml")
         )
-        self.bootstrap_path = os.path.abspath(os.getenv("SCM_BOOTSTRAP", _default_bootstrap))
         self.template_path = os.path.abspath("./templates")
 
 
