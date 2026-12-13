@@ -6,7 +6,9 @@ name: Helm chart CI
 
 on:
   push:
-    branches: [main]
+    # kompose-helm-chart: publishing from the feature branch while it is
+    # being developed; main stays untouched until this is merged upstream.
+    branches: [main, kompose-helm-chart]
     tags: ["v*"]
     paths:
       - "helm/compliance-monitor/**"
