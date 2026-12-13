@@ -4,6 +4,6 @@ fastapi
 jinja2
 markdown
 passlib
-psycopg2
+psycopg2-binary
 ruamel.yaml
 uvicorn[standard]
