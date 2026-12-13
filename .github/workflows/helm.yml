@@ -96,9 +96,13 @@ jobs:
             /tmp/render/rendered.yaml
 
       - name: pluto (deprecated API detection)
-        # --fail-on-deprecated turns any deprecated apiVersion into a failure.
+        # pluto v5 exits non-zero (2) by default when deprecated apiVersions
+        # are found; --ignore-deprecations would opt out, which we don't want.
+        # Scan the rendered manifests, not the chart directory: the Go template
+        # syntax there is not parseable YAML and pluto silently skips files it
+        # cannot parse.
         run: |
-          pluto detect-files --fail-on-deprecated "$CHART"
+          pluto detect-files --directory /tmp/render
 
       - name: kube-linter (best practices)
         # The only accepted exception (postgres runAsNonRoot) is encoded as a
@@ -123,10 +127,24 @@ jobs:
           version: v4.3.3
 
       - name: Install helm-unittest plugin
+        # helm's URL installer needs plugin.yaml at the archive root, but the
+        # release's multi-platform tgz wraps everything in a unittest/ dir (and
+        # the single-platform asset lacks the install-binary.sh its own
+        # plugin.yaml declares as a hook). Extract the multi-platform tgz
+        # ourselves instead; it ships the platform binaries, so helm picks the
+        # plugin up by discovery without running install hooks.
         run: |
-          helm plugin install \
-            "https://github.com/helm-unittest/helm-unittest/releases/download/v${HELM_UNITTEST_VERSION}/helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION}.tgz" \
-            --verify=false
+          set -euo pipefail
+          PLUGIN_DIR="$(helm env HELM_PLUGINS | cut -d'"' -f2)/unittest"
+          rm -rf "$PLUGIN_DIR"
+          mkdir -p "$PLUGIN_DIR"
+          curl -sSL -o /tmp/unittest.tgz \
+            "https://github.com/helm-unittest/helm-unittest/releases/download/v${HELM_UNITTEST_VERSION}/unittest-${HELM_UNITTEST_VERSION}.tgz"
+          tar xzf /tmp/unittest.tgz -C "$PLUGIN_DIR" --strip-components=1
+          chmod +x "$PLUGIN_DIR"/untt-* "$PLUGIN_DIR"/install-binary.sh
+          # Sanity check: the binary for this platform (linux/amd64) must run.
+          "$PLUGIN_DIR/untt-linux-amd64" -h > /dev/null
+          helm plugin list
 
       - name: Run unit tests
         run: helm unittest "$CHART"
